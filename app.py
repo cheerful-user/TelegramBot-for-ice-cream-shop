@@ -1,10 +1,8 @@
-# app.py
-
 from flask import Flask, jsonify, request, render_template
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from config import Config
-import requests  # Импортируем для запросов внутри маршрутов
+import requests
 
 # 1. Создаем объект db БЕЗ привязки к приложению
 db = SQLAlchemy()
@@ -21,6 +19,20 @@ def create_app():
 
     # Импортируем модели здесь, чтобы избежать циклического импорта
     from models import User, Menu, Order, OrderItem
+
+    # --- НОВЫЙ ЭНДПОИНТ: Получение роли пользователя ---
+    @app.route('/get_user_role')
+    def get_user_role():
+        """Возвращает роль пользователя по user_id для бота."""
+        user_id = request.args.get('user_id')
+        if not user_id:
+            return jsonify({"error": "user_id is required"}), 400
+
+        user = User.query.filter_by(user_id=user_id).first()
+        if user:
+            return jsonify({"role": user.role})
+        else:
+            return jsonify({"role": "client"})
 
     # --- API Эндпоинты для Бота (Клиенты) ---
     @app.route('/menu')
@@ -89,18 +101,19 @@ def create_app():
             total_sum = 0
             for item in order.items:
                 menu_item = Menu.query.get(item.menu_item_id)
-                item_total = menu_item.price * item.quantity
-                total_sum += item_total
-                items_list.append({
-                    "name": menu_item.name,
-                    "quantity": item.quantity,
-                    "price": menu_item.price,
-                    "sum": item_total
-                })
+                if menu_item:
+                    item_total = menu_item.price * item.quantity
+                    total_sum += item_total
+                    items_list.append({
+                        "name": menu_item.name,
+                        "quantity": item.quantity,
+                        "price": menu_item.price,
+                        "sum": item_total
+                    })
 
             orders_list.append({
                 "id": order.id,
-                "client": order.user.username,
+                "client": order.user.username if order.user else "Unknown",
                 "status": order.status,
                 "items": items_list,
                 "total_sum": total_sum,
@@ -144,7 +157,7 @@ def create_app():
         new_item = Menu(name=name, price=price, description=description)
 
         db.session.add(new_item)
-        db.session.commit()  # --- ФИКС: Добавлен коммит ---
+        db.session.commit()  # Фикс: коммит был здесь
 
         return jsonify({"status": "ok", "message": f"Товар '{name}' добавлен", "id": new_item.id}), 201
 
